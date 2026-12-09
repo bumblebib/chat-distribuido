@@ -1,0 +1,49 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: chat
+  labels: { app: chat }
+spec:
+  replicas: 2            # mínimo exigido; o HPA ajusta a partir daqui
+  selector:
+    matchLabels: { app: chat }
+  template:
+    metadata:
+      labels: { app: chat }
+    spec:
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: chat
+          image: chat-sd:1.0
+          imagePullPolicy: IfNotPresent   # imagem carregada no cluster local (kind load / minikube image load)
+          ports:
+            - containerPort: 5000
+          envFrom:
+            - configMapRef: { name: chat-config }
+          env:
+            - name: REPLICA_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }   # nome do Pod, mostrado na UI
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }   # requests são necessários para o HPA por CPU
+            limits: { cpu: 500m, memory: 384Mi }
+          readinessProbe:       # só recebe tráfego se alcança o Redis
+            httpGet: { path: /healthz, port: 5000 }
+            initialDelaySeconds: 3
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:        # só verifica o processo; não depende do Redis
+            httpGet: { path: /livez, port: 5000 }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: chat
+spec:
+  type: ClusterIP        # acesso local: kubectl port-forward svc/chat 8080:80
+  selector: { app: chat }
+  ports:
+    - port: 80
+      targetPort: 5000

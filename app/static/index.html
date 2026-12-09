@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chat distribuído</title>
+<style>
+  :root {
+    --blue-1:#dbeaf9; --blue-2:#b7d3f0; --blue-3:#7fa9d8; --blue-4:#3c6fb0; --blue-dark:#1f4a82;
+    --ink:#1d2b3a; --mute:#5f7186; --line:#9db9d9; --green:#3bb04a; --red:#c0392b;
+  }
+  * { box-sizing: border-box; }
+  html, body { height:100%; }
+  body {
+    margin:0; font:13px/1.4 "Segoe UI", Tahoma, Verdana, sans-serif; color:var(--ink);
+    background:
+      radial-gradient(ellipse at 15% 0%, #ffffff 0%, rgba(255,255,255,0) 45%),
+      radial-gradient(ellipse at 100% 100%, #9cc3ea 0%, rgba(156,195,234,0) 55%),
+      linear-gradient(160deg, #cfe3f7 0%, #8fb7e3 100%);
+    background-attachment: fixed;
+  }
+
+  /* ---------- janelas ---------- */
+  .app { display:grid; grid-template-columns: 270px 1fr; gap:12px; padding:12px; height:100%; }
+  .window {
+    display:flex; flex-direction:column; min-height:0; overflow:hidden;
+    background:#f4f8fd; border:1px solid var(--blue-4); border-radius:8px 8px 4px 4px;
+    box-shadow: 0 4px 14px rgba(20,50,100,.35), inset 0 0 0 1px rgba(255,255,255,.7);
+  }
+  .titlebar {
+    display:flex; align-items:center; gap:8px; padding:5px 10px; color:#fff; font-weight:600;
+    text-shadow:0 1px 1px rgba(0,0,40,.5);
+    background: linear-gradient(#6f9fd6 0%, #4a7fc1 48%, #3a6cae 52%, #4d83c6 100%);
+    border-bottom:1px solid var(--blue-dark);
+  }
+  .titlebar .grow { flex:1; }
+  .winbtns { display:flex; gap:3px; }
+  .winbtns i { width:18px; height:14px; border-radius:3px; background:linear-gradient(#e9f1fb,#a9c3e4); border:1px solid #2c5a99; display:block; }
+  .winbtns i:last-child { background:linear-gradient(#f3b5a8,#d2553f); }
+  .badge { font-size:11px; font-weight:400; background:rgba(255,255,255,.22); border:1px solid rgba(255,255,255,.45); border-radius:10px; padding:0 8px; }
+
+  /* ---------- lista de contatos (salas) ---------- */
+  .me {
+    display:flex; gap:10px; align-items:center; padding:10px; border-bottom:1px solid var(--line);
+    background: linear-gradient(#eef5fd, #d3e4f7);
+  }
+  .avatar {
+    width:44px; height:44px; flex:none; border-radius:5px; border:2px solid #fff; outline:1px solid var(--blue-3);
+    background:linear-gradient(#8fc4f4,#3d7cc9); color:#fff; font:700 20px/40px "Segoe UI", sans-serif; text-align:center;
+    text-shadow:0 1px 1px rgba(0,0,60,.4); box-shadow:0 1px 3px rgba(0,0,0,.3);
+  }
+  .me label { display:block; font-size:11px; color:var(--mute); }
+  .me input { width:100%; padding:3px 6px; border:1px solid var(--blue-3); border-radius:3px; background:#fff; font:inherit; }
+  .me .state { display:flex; align-items:center; gap:5px; margin-top:3px; font-size:11px; color:var(--mute); }
+  .dot { width:10px; height:10px; border-radius:50%; flex:none; background:radial-gradient(circle at 35% 30%, #b6f2bb, var(--green) 60%, #1f7a2b); box-shadow:0 0 0 1px #2c7a36; }
+  .dot.off { background:radial-gradient(circle at 35% 30%, #e6e6e6, #a9a9a9 60%, #777); box-shadow:0 0 0 1px #777; }
+
+  .group { padding:6px 10px 2px; font-weight:700; color:var(--blue-dark); font-size:12px; }
+  .group::before { content:"▾ "; }
+  .newroom { display:flex; gap:4px; padding:4px 10px 8px; }
+  .newroom input { flex:1; min-width:0; }
+  input[type=text], .newroom input, .composer input {
+    padding:4px 7px; border:1px solid var(--blue-3); border-radius:3px; background:#fff; font:inherit;
+  }
+  button {
+    font:inherit; padding:4px 12px; cursor:pointer; color:#1b3b66;
+    border:1px solid #6c8fba; border-radius:3px;
+    background:linear-gradient(#fdfeff 0%, #e6eefa 48%, #cfdcf0 52%, #e3edf9 100%);
+  }
+  button:hover { background:linear-gradient(#ffffff 0%, #eef5fd 48%, #d9e6f6 52%, #ecf4fc 100%); border-color:#3c6fb0; }
+  button:disabled { opacity:.5; cursor:default; }
+  #rooms { list-style:none; margin:0; padding:0 6px; overflow:auto; flex:1; }
+  #rooms li { display:flex; align-items:center; gap:7px; padding:4px 6px; border:1px solid transparent; border-radius:3px; cursor:pointer; }
+  #rooms li:hover { background:#e4eefa; border-color:#c4d8ef; }
+  #rooms li.active { background:linear-gradient(#d6e8fb,#b9d4f3); border-color:var(--blue-3); }
+  #rooms li small { margin-left:auto; color:var(--mute); font-size:11px; }
+  #rooms li.empty { cursor:default; color:var(--mute); }
+  #rooms li.empty:hover { background:none; border-color:transparent; }
+  .foot { padding:5px 10px; font-size:11px; color:var(--mute); border-top:1px solid var(--line); background:#e6effa; }
+
+  /* ---------- conversa ---------- */
+  .chat { display:grid; grid-template-columns: 1fr 190px; grid-template-rows: auto 1fr; min-height:0; flex:1; }
+  .chathead { grid-column:1 / 3; display:flex; gap:8px; align-items:center; padding:6px 10px; background:linear-gradient(#f9fcff,#dbe9f8); border-bottom:1px solid var(--line); }
+  .chathead .who { font-weight:700; }
+  .chathead .sub { font-size:11px; color:var(--mute); }
+  .convo { display:flex; flex-direction:column; min-height:0; padding:8px 0 0 8px; }
+  #msgs {
+    flex:1; overflow:auto; margin-right:8px; padding:8px 10px; background:#fff; border:1px solid var(--blue-3); border-radius:3px;
+    box-shadow: inset 0 1px 3px rgba(40,80,140,.2);
+  }
+  .m { margin:0 0 2px; }
+  .m .says { margin-top:8px; font-size:12px; color:var(--mute); }
+  .m .says b { color:#34506f; }
+  .m .says .t { margin-left:6px; font-size:10px; color:#9aa9ba; }
+  .m .body { margin-left:14px; white-space:pre-wrap; word-break:break-word; }
+  .m.mine .says b { color:#8a3a2e; }
+  .m.deleted .body { color:#9aa9ba; font-style:italic; }
+  .m .del { margin-left:6px; border:0; background:none; padding:0; color:var(--red); font-size:11px; text-decoration:underline; cursor:pointer; visibility:hidden; }
+  .m:hover .del { visibility:visible; }
+  .sys { margin:8px 0 0; padding:3px 8px; font-size:11px; color:var(--mute); border-top:1px dotted #c4d3e4; }
+  .empty-msg { color:var(--mute); text-align:center; margin-top:30px; }
+
+  .composer { margin:6px 8px 8px 0; padding-left:8px; }
+  .toolbar { display:flex; gap:6px; align-items:center; padding:3px 6px; background:linear-gradient(#f4f8fd,#dbe7f6); border:1px solid var(--blue-3); border-bottom:0; border-radius:3px 3px 0 0; font-size:11px; color:var(--mute); }
+  .toolbar .grow { flex:1; }
+  .composer .row { display:flex; gap:6px; align-items:stretch; padding:6px; background:#f0f6fc; border:1px solid var(--blue-3); border-radius:0 0 3px 3px; }
+  .composer input { flex:1; min-width:0; padding:8px; }
+  .composer button { padding:6px 16px; font-weight:600; }
+
+  /* ---------- presença ---------- */
+  .side { padding:8px 8px 8px 0; display:flex; flex-direction:column; min-height:0; }
+  .panel { flex:1; min-height:0; display:flex; flex-direction:column; background:#fff; border:1px solid var(--blue-3); border-radius:3px; box-shadow: inset 0 1px 3px rgba(40,80,140,.2); }
+  .panel h3 { margin:0; padding:5px 8px; font-size:12px; color:var(--blue-dark); background:linear-gradient(#eef5fd,#d5e5f8); border-bottom:1px solid var(--line); }
+  #users { list-style:none; margin:0; padding:6px 8px; overflow:auto; }
+  #users li { display:flex; align-items:center; gap:6px; padding:2px 0; }
+  #users li.me-user { font-weight:600; }
+
+  @media (max-width: 820px) {
+    .app { grid-template-columns:1fr; height:auto; }
+    .chat { grid-template-columns:1fr; }
+    .chathead { grid-column:1; }
+    #msgs { height:45vh; flex:none; }
+    .side { padding:0 8px 8px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- Lista de contatos: nome do usuário + salas -->
+  <div class="window">
+    <div class="titlebar"><span>Meus contatos</span><span class="grow"></span><span class="badge" id="replica">réplica: …</span></div>
+    <div class="me">
+      <div class="avatar" id="avatar">?</div>
+      <div style="flex:1;min-width:0">
+        <label for="name">Seu nome</label>
+        <input id="name" maxlength="32" placeholder="ex.: ana" autocomplete="off">
+        <div class="state"><span class="dot" id="mydot"></span><span id="status">desconectado</span></div>
+      </div>
+    </div>
+    <div class="group">Salas</div>
+    <ul id="rooms"></ul>
+    <div class="newroom">
+      <input id="roomName" maxlength="60" placeholder="Nova sala…" autocomplete="off">
+      <button id="createRoom">Criar</button>
+    </div>
+    <div class="foot">Clique numa sala para conversar</div>
+  </div>
+
+  <!-- Janela de conversa -->
+  <div class="window">
+    <div class="titlebar"><span id="roomTitle">Conversa</span><span class="grow"></span>
+      <span class="winbtns"><i></i><i></i><i></i></span></div>
+    <div class="chat">
+      <div class="chathead">
+        <div class="avatar" style="width:34px;height:34px;font-size:15px;line-height:30px" id="roomAvatar">#</div>
+        <div><div class="who" id="headWho">Nenhuma sala selecionada</div><div class="sub" id="headSub">Escolha uma sala na lista de contatos</div></div>
+      </div>
+
+      <div class="convo">
+        <div id="msgs"><p class="empty-msg">Crie ou escolha uma sala para começar.</p></div>
+        <form class="composer" id="form">
+          <div class="toolbar"><span>✎ Mensagem</span><span class="grow"></span>
+            <label><input type="checkbox" id="sound" style="vertical-align:middle"> som</label></div>
+          <div class="row">
+            <input id="text" maxlength="2000" placeholder="Digite uma mensagem…" autocomplete="off" disabled>
+            <button id="send" disabled>Enviar</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="side">
+        <div class="panel">
+          <h3>Online <span id="count"></span></h3>
+          <ul id="users"></ul>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const state = { room: null, es: null, hb: null, msgs: new Map(), lastId: 0, backlog: true };
+
+function me() { return $("name").value.trim(); }
+$("name").value = localStorage.getItem("chat:name") || "";
+$("sound").checked = localStorage.getItem("chat:sound") === "1";
+$("sound").addEventListener("change", () => localStorage.setItem("chat:sound", $("sound").checked ? "1" : "0"));
+function updateAvatar() { $("avatar").textContent = (me()[0] || "?").toUpperCase(); }
+$("name").addEventListener("input", () => { localStorage.setItem("chat:name", me()); updateAvatar(); render(); });
+updateAvatar();
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, opts);
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || res.statusText);
+  return body;
+}
+function setStatus(text, online) {
+  $("status").textContent = text || "";
+  $("mydot").className = "dot" + (online ? "" : " off");
+}
+setStatus("desconectado", false);
+
+// ---- som (bip curto, só para mensagens de outros) ----------------------------
+let audioCtx = null;
+function beep() {
+  if (!$("sound").checked) return;
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const t = audioCtx.currentTime;
+    [660, 880].forEach((f, i) => {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = "sine"; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t + i * 0.11);
+      g.gain.exponentialRampToValueAtTime(0.15, t + i * 0.11 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.11 + 0.18);
+      o.connect(g); g.connect(audioCtx.destination);
+      o.start(t + i * 0.11); o.stop(t + i * 0.11 + 0.2);
+    });
+  } catch (e) { /* sem áudio: ignora */ }
+}
+
+// ---- salas -----------------------------------------------------------------
+async function loadRooms() {
+  const { rooms } = await api("/rooms");
+  const ul = $("rooms");
+  ul.replaceChildren();
+  if (!rooms.length) {
+    const li = document.createElement("li"); li.className = "empty"; li.textContent = "Nenhuma sala ainda.";
+    ul.append(li); return;
+  }
+  for (const r of rooms) {
+    const li = document.createElement("li");
+    li.className = r.id === state.room ? "active" : "";
+    const d = document.createElement("span"); d.className = "dot";
+    const n = document.createElement("span"); n.textContent = r.name;
+    const s = document.createElement("small"); s.textContent = r.id;
+    li.append(d, n, s);
+    li.onclick = () => joinRoom(r);
+    ul.append(li);
+  }
+}
+$("createRoom").onclick = async () => {
+  const name = $("roomName").value.trim();
+  if (!name) return;
+  try {
+    const room = await api("/rooms", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
+    $("roomName").value = "";
+    await loadRooms();
+    joinRoom(room);
+  } catch (e) { setStatus(e.message, false); }
+};
+$("roomName").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("createRoom").click(); } });
+
+// ---- sala atual --------------------------------------------------------------
+function leaveRoom() {
+  if (state.es) state.es.close();
+  clearInterval(state.hb);
+  state.es = null; state.hb = null;
+  state.msgs = new Map(); state.lastId = 0; state.backlog = true;
+}
+
+async function joinRoom(room) {
+  if (!me()) { setStatus("informe seu nome primeiro", false); $("name").focus(); return; }
+  leaveRoom();
+  state.room = room.id;
+  $("roomTitle").textContent = `${room.name} — Conversa`;
+  $("headWho").textContent = room.name;
+  $("headSub").textContent = `sala ${room.id}`;
+  $("roomAvatar").textContent = (room.name[0] || "#").toUpperCase();
+  $("text").disabled = false; $("send").disabled = false; $("text").focus();
+  setStatus("conectando…", false);
+  render(); loadRooms();
+
+  // Presença: heartbeat imediato e depois a cada 10 s.
+  const beat = () => fetch(`/rooms/${room.id}/heartbeat`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ user: me() })
+  }).catch(() => {});
+  beat(); state.hb = setInterval(beat, 10000);
+
+  // Tempo real: SSE. after_seq=0 na primeira conexão traz o histórico (replay).
+  // Em reconexões o navegador manda Last-Event-ID sozinho.
+  const es = new EventSource(`/rooms/${room.id}/events?after_seq=0`);
+  state.es = es;
+  es.onopen = () => setStatus("online", true);
+  es.onerror = () => setStatus("reconectando…", false);
+  es.addEventListener("message", (ev) => onEvent(ev, "message"));
+  es.addEventListener("delete", (ev) => onEvent(ev, "delete"));
+  es.addEventListener("presence", (ev) => {
+    const d = JSON.parse(ev.data);
+    renderUsers(Array.isArray(d.users) ? d.users : []);
+    if (d.status === "snapshot") state.backlog = false;   // terminou o replay inicial: daqui em diante toca som
+  });
+}
+
+function onEvent(ev, type) {
+  const id = Number(ev.lastEventId);
+  if (id && id <= state.lastId) return;       // já recebido: ignora duplicata
+  if (id) state.lastId = id;
+  const m = JSON.parse(ev.data);
+  const isNew = type === "message" && !state.msgs.has(m.seq);
+  state.msgs.set(m.seq, m);                    // 'delete' traz o tombstone da mesma seq
+  if (isNew && !state.backlog && m.user !== me()) beep();
+  render();
+}
+
+function render() {
+  const box = $("msgs");
+  if (!state.room) return;
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  box.replaceChildren();
+  const list = [...state.msgs.values()].sort((a, b) => a.seq - b.seq);
+  if (!list.length) {
+    const p = document.createElement("p"); p.className = "empty-msg"; p.textContent = "Sem mensagens ainda. Diga olá!";
+    box.append(p); return;
+  }
+  let prevUser = null;
+  for (const m of list) {
+    const div = document.createElement("div");
+    div.className = "m" + (m.user === me() ? " mine" : "") + (m.deleted ? " deleted" : "");
+    if (m.user !== prevUser) {             // estilo "fulano diz:" só quando muda quem fala
+      const says = document.createElement("div"); says.className = "says";
+      const b = document.createElement("b"); b.textContent = m.user;
+      says.append(b, " diz:");
+      const t = document.createElement("span"); t.className = "t"; t.textContent = new Date(m.ts).toLocaleTimeString();
+      says.append(t);
+      div.append(says);
+    }
+    prevUser = m.user;
+    const body = document.createElement("div"); body.className = "body";
+    body.textContent = m.deleted ? "mensagem apagada" : m.text;
+    if (!m.deleted && m.user === me()) {
+      const del = document.createElement("button"); del.type = "button"; del.className = "del"; del.textContent = "excluir";
+      del.onclick = () => removeMessage(m.seq);
+      body.append(del);
+    }
+    div.append(body);
+    box.append(div);
+  }
+  if (atBottom) box.scrollTop = box.scrollHeight;
+}
+
+function renderUsers(users) {
+  $("count").textContent = users.length ? `(${users.length})` : "";
+  const ul = $("users"); ul.replaceChildren();
+  for (const u of users) {
+    const li = document.createElement("li");
+    if (u === me()) li.className = "me-user";
+    const d = document.createElement("span"); d.className = "dot";
+    const n = document.createElement("span"); n.textContent = u === me() ? `${u} (você)` : u;
+    li.append(d, n); ul.append(li);
+  }
+}
+
+// ---- enviar / excluir ----------------------------------------------------------
+$("form").onsubmit = async (e) => {
+  e.preventDefault();
+  const text = $("text").value.trim();
+  if (!text || !state.room) return;
+  // Uma Idempotency-Key por mensagem: retentativas não duplicam.
+  const key = crypto.randomUUID();
+  const payload = JSON.stringify({ user: me(), text });
+  $("send").disabled = true;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      await api(`/rooms/${state.room}/messages`, {
+        method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": key }, body: payload
+      });
+      $("text").value = "";
+      break;
+    } catch (err) {
+      setStatus(`falha ao enviar; tentando de novo…`, false);
+      await new Promise((r) => setTimeout(r, 500 * (attempt + 1)));
+    }
+  }
+  if (state.es && state.es.readyState === 1) setStatus("online", true);
+  $("send").disabled = false; $("text").focus();
+};
+
+async function removeMessage(seq) {
+  try {
+    await api(`/rooms/${state.room}/messages/${seq}`, { method: "DELETE", headers: { "X-User": me() } });
+  } catch (e) { setStatus(e.message, false); }
+}
+
+// ---- inicialização -----------------------------------------------------------------
+api("/info").then((i) => { $("replica").textContent = "réplica: " + i.replica; }).catch(() => {});
+loadRooms().catch((e) => setStatus(e.message, false));
+setInterval(() => loadRooms().catch(() => {}), 15000);
+</script>
+</body>
+</html>

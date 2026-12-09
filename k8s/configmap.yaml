@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: chat-config
+data:
+  # Endereço do Redis: nome do Service (resolvido pelo DNS do cluster).
+  REDIS_URL: "redis://redis:6379/0"
+  # Tamanho fixo do histórico por sala.
+  HISTORY_LIMIT: "200"
+  PRESENCE_TTL: "30"
+  REAPER_INTERVAL: "5"
+  IDEMPOTENCY_TTL: "86400"
